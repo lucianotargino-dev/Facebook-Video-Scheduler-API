@@ -35,6 +35,7 @@ try:
         raise FileNotFoundError
 
     dados_projetos_db = pd.read_excel(projetos_opusclip_db, sheet_name="Dados Projetos")
+    dados_projetos_db.columns = dados_projetos_db.columns.str.strip()
     contador_status = 0
 
 
@@ -49,6 +50,8 @@ try:
     # Obtendo configurações do banco de dados
     print("Obtendo configurações do banco de dados")
     configuracoes = pd.read_excel(projetos_opusclip_db, sheet_name="Configurações Facebook")
+    configuracoes.columns = configuracoes.columns.str.strip()
+    configuracoes["Configuração"] = configuracoes["Configuração"].astype("str").str.strip()
     dias_limite_agendamento = configuracoes[configuracoes["Configuração"] == "Dias limite para agendamento"]["Valor"].iloc[0]
     quantidade_maxima_agendamento_por_execução = configuracoes[configuracoes["Configuração"] == "Quantidade máxima de agendamentos por execução"]["Valor"].iloc[0]
     tempo_espera_entre_ciclos = configuracoes[configuracoes["Configuração"] == "Tempo de espera entre agendamentos em segundos"]["Valor"].iloc[0]
@@ -458,6 +461,7 @@ try:
 
                 for i, registro_projetos in enumerate(dados_projetos_db.itertuples()):
                     planilha_db = pd.read_excel(projetos_opusclip_db, sheet_name=str(registro_projetos.ID))
+                    planilha_db.columns = planilha_db.columns.str.strip()
                     planilha_db["Facebook_ID"] = planilha_db["Facebook_ID"].astype("string")
                     planilha_db["Facebook_Agendamento"] = planilha_db["Facebook_Agendamento"].astype("string")
                     planilha_db["Metodo"] = planilha_db["Metodo"].astype("string")
