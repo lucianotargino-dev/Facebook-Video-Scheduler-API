@@ -9,10 +9,8 @@ import json
 import random
 import os
 import subprocess
-# import socket
 import pandas as pd
 from datetime import datetime, timedelta
-# from tqdm import tqdm
 
 
 
@@ -63,6 +61,10 @@ try:
     BOT_TOKEN = configuracoes[configuracoes["Configuração"] == "Bot Token Telegram"]["Valor"].iloc[0]
     CHAT_ID = str(configuracoes[configuracoes["Configuração"] == "Chat ID Telegram"]["Valor"].iloc[0])
     url_telegram = configuracoes[configuracoes["Configuração"] == "url_Telegram"]["Valor"].iloc[0]
+    maximo_tentativas = configuracoes[configuracoes["Configuração"] == "Máximo de tentativas"]["Valor"].iloc[0]
+    if maximo_tentativas == 0:
+        maximo_tentativas = float("inf")  # 0 na planilha = infinito
+    tempo_espera_tentativa = configuracoes[configuracoes["Configuração"] == "Espera entre tentativas em segundos"]["Valor"].iloc[0]
 
 
 
@@ -113,16 +115,20 @@ try:
 
 
     def print_telegram(mensagem):
-        while True:
+        tentativa = 0
+        while tentativa < maximo_tentativas:
+            tentativa += 1
             try:
-                requests.post(url_telegram + BOT_TOKEN + "/sendMessage",data={"chat_id": CHAT_ID, "text": mensagem})
+                requests.post(url_telegram + BOT_TOKEN + "/sendMessage", data={"chat_id": CHAT_ID, "text": mensagem})
                 break
             except:
                 print_log("Erro, mensagem para o telegram não enviada, tentando novamente...")
-                time.sleep(10)
+                time.sleep(tempo_espera_tentativa)
+        else:
+            print_log("Máximo de tentativas de envio para o telegram atingido. Mensagem não enviada.")
 
         print_log(mensagem)
-    
+
 
     def formatar_tamanho(bytes):
         for unidade in ["B", "KB", "MB", "GB", "TB"]:
@@ -131,7 +137,7 @@ try:
             bytes /= 1024
 
 
-    def agendamento_facebook(video, titulo, descricao, data_hora): #resumable upload
+    def agendamento_facebook(video, titulo, descricao, data_hora): # resumable upload
 
         TamanhoVideo = os.path.getsize(video)
 
@@ -144,7 +150,9 @@ try:
             "access_token": ACCESS_TOKEN
         }
 
-        while True:
+        tentativa = 0
+        while tentativa < maximo_tentativas:
+            tentativa += 1
             try:
                 response_start = requests.post(url_facebook + PAGE_ID + "/videos", data=params_start)
 
@@ -162,6 +170,11 @@ try:
 
             except:
                 print_telegram("Algo de errado aconteceu com a requisição de inicio de sessão e upload. Tentando novamente.")
+
+            time.sleep(tempo_espera_tentativa)
+        else:
+            print_telegram("Tentativas esgotadas no inicio de sessão e upload. Encerrando execução.")
+            raise SystemExit(1)
 
         print_log(f"Sessão e upload iniciado")
 
@@ -187,7 +200,9 @@ try:
                     "video_file_chunk": chunk
                 }
 
-                while True:
+                tentativa = 0
+                while tentativa < maximo_tentativas:
+                    tentativa += 1
                     try:
                         inicio = time.monotonic()
                         response_transfer = requests.post(url_facebook + PAGE_ID + "/videos", data=params_transfer, files=files, timeout=(1500, 4500))
@@ -202,11 +217,16 @@ try:
                                 print_telegram(f"Conteudo da resposta durante upload não contem um ou varios dos elementos a seguir: start_offset, end_offset.\nTentando novamente.\n\n{json.dumps(response_transfer.json(), indent=4, ensure_ascii=False)}")
                         else:
                             print_telegram(f"Resposta durante upload não retornou 200.\nTentando novamente.\n\n{response_transfer}\n\n{json.dumps(response_transfer.json(), indent=4, ensure_ascii=False)}")
-                    
+
                     except Exception as e:
                         print_telegram(f"Erro: {e!r}. Tentando novamente.")
                         fim = time.monotonic()
-                        print_telegram(f"Chunk: {start_offset} -> {end_offset} - Tamanho: {formatar_tamanho(end_offset - start_offset)} - Chunk falhou após {fim - inicio:.1f} s")                        
+                        print_telegram(f"Chunk: {start_offset} -> {end_offset} - Tamanho: {formatar_tamanho(end_offset - start_offset)} - Chunk falhou após {fim - inicio:.1f} s")
+
+                    time.sleep(tempo_espera_tentativa)
+                else:
+                    print_telegram("Tentativas esgotadas no envio do chunk. Encerrando execução.")
+                    raise SystemExit(1)
 
                 tamanho_chunk = new_start_offset - start_offset
                 start_offset = new_start_offset
@@ -226,20 +246,21 @@ try:
             "published": False,
             "scheduled_publish_time": int(data_hora.timestamp())
         }
-        
-        while True:
+
+        tentativa = 0
+        while tentativa < maximo_tentativas:
+            tentativa += 1
             try:
                 response_finish = requests.post(url_facebook + PAGE_ID + "/videos", data=params_finish)
-                
+
                 if response_finish.status_code == 200:
                     if "success" in response_finish.json():
                         if response_finish.json()["success"]:
                             print_log("Sessão e upload finalizado")
                             return video_id
-                            # break
                         else:
                             print_telegram(f"Conteudo da resposta de finalização de upload e sessão retornou False. Tentando novamente.\n\n{json.dumps(response_finish.json(), indent=4, ensure_ascii=False)}")
-                    else: 
+                    else:
                         print_telegram(f"Conteudo da resposta de finalização de upload e sessão não contem o elemento \'success\'. Tentando novamente.\n\n{json.dumps(response_finish.json(), indent=4, ensure_ascii=False)}")
                 else:
                     print_telegram(f"Resposta de finalização de upload e sessão não retornou 200. Tentando novamente.\n\n{response_finish}\n\n{json.dumps(response_finish.json(), indent=4, ensure_ascii=False)}")
@@ -247,14 +268,21 @@ try:
             except:
                 print_telegram("Algo de errado aconteceu com a finalização de sessão e upload. Tentando novamente.")
 
+            time.sleep(tempo_espera_tentativa)
+        else:
+            print_telegram("Tentativas esgotadas na finalização de sessão e upload. Encerrando execução.")
+            raise SystemExit(1)
+
 
     def status_facebook(video_id):
         params = {
             "fields": "post_id,status",
             "access_token": ACCESS_TOKEN
         }
-        
-        while True:
+
+        tentativa = 0
+        while tentativa < maximo_tentativas:
+            tentativa += 1
             try:
                 response_status = requests.get(url_facebook + video_id, params=params)
 
@@ -267,11 +295,11 @@ try:
                         else:
                             print_telegram(f"Conteudo do elemento \'status\' não contem o elemento \'video_status\' na resposta da solicitação de status de agendamento.\n\n{json.dumps(response_status.json(), indent=4, ensure_ascii=False)}")
                             raise Exception()
-                        
+
                         if video_status == "ready":
                             if "publishing_phase" in response_status.json()["status"]:
                                 if "publish_time" in response_status.json()["status"]["publishing_phase"]:
-                                    publish_time = str(datetime.fromisoformat(response_status.json()["status"]["publishing_phase"]["publish_time"]).astimezone(timezone))                    
+                                    publish_time = str(datetime.fromisoformat(response_status.json()["status"]["publishing_phase"]["publish_time"]).astimezone(timezone))
                                 else:
                                     print_telegram(f"Conteudo do elemento \'publishing_phase\' não contem o elemento \'publish_time\' na resposta da solicitação de status de agendamento.\n\n{json.dumps(response_status.json(), indent=4, ensure_ascii=False)}")
                                     raise Exception()
@@ -280,11 +308,11 @@ try:
                                 raise Exception()
                         else:
                             publish_time = ""
-                            
+
                     else:
                         print_telegram(f"Conteudo da resposta da solicitação de status de agendamento não contem o elemento \'status\'.\n\n{json.dumps(response_status.json(), indent=4, ensure_ascii=False)}")
                         raise Exception()
-                    
+
                     if "post_id" in response_status.json():
                         post_id = PAGE_ID + "_" + response_status.json()["post_id"]
                     else:
@@ -294,16 +322,19 @@ try:
                 else:
                     print_telegram(f"Resposta da solicitação de status de agendamento não retornou 200.\n\n{response_status}\n\n{json.dumps(response_status.json(), indent=4, ensure_ascii=False)}")
                     raise Exception()
-                
+
                 return video_status, post_id, publish_time
-            
+
             except Exception:
                 print_log("Erro. Tentando novamente....")
-                time.sleep(10)
 
             except:
                 print_log("Algo de errado aconteceu com a solicitação de status. Tentando novamente....")
-                time.sleep(10)
+
+            time.sleep(tempo_espera_tentativa)
+        else:
+            print_telegram("Tentativas esgotadas na solicitação de status. Encerrando execução.")
+            raise SystemExit(1)
 
 
     def obter_duracao_video(video):
@@ -342,7 +373,9 @@ try:
     # Obtendo dados do ultimo agendamento
     print_telegram("↓" * 45)
     print_telegram("Obtendo dados do ultimo agendamento")
-    while True:
+    tentativa = 0
+    while tentativa < maximo_tentativas:
+        tentativa += 1
         try:
             response_ultimoagendamento = requests.get(url_facebook + PAGE_ID + "/scheduled_posts",params={"fields": "created_time", "limit": 1, "access_token": ACCESS_TOKEN},)
             if response_ultimoagendamento.status_code == 200:
@@ -361,25 +394,31 @@ try:
                             break
                         else:
                             print_telegram(f"Conteudo do elemento 'data[0]' não contem o elemento 'created_time' na resposta da solicitação para obter dados do ultimo agendamento.\nEncerrando execução.\n\n{json.dumps(response_ultimoagendamento.json(), indent=4, ensure_ascii=False)}")
-                            raise SystemExit
+                            raise SystemExit(1)
                     else:
                         data_hora_inicial_agendamento = datetime.now().astimezone(timezone) + timedelta(minutes=tempo_seguranca)
                         print_telegram(f"Nenhum agendamento encontrado. Iniciando agendamento a partir de: {data_hora_inicial_agendamento.strftime('%d/%m/%Y %H:%M:%S')}")
                         break
                 else:
                     print_telegram(f"Conteudo da resposta da solicitação para obter dados do ultimo agendamento não contem o elemento 'data'.\nEncerrando execução.\n\n{json.dumps(response_ultimoagendamento.json(), indent=4, ensure_ascii=False)}")
-                    raise SystemExit
+                    raise SystemExit(1)
             else:
                 print_telegram(f"Resposta da solicitação para obter dados do ultimo agendamento não retornou 200.\nEncerrando execução.\n\n{response_ultimoagendamento}\n\n{json.dumps(response_ultimoagendamento.json(), indent=4, ensure_ascii=False)}")
-                raise SystemExit
+                raise SystemExit(1)
+
+        except SystemExit:
+            raise
 
         except Exception:
             print_log("Erro. Tentando novamente...")
-            time.sleep(10)
-        
+
         except:
             print_log("Algo de errado aconteceu com a solicitação de status. Tentando novamente...")
-            time.sleep(10)
+
+        time.sleep(tempo_espera_tentativa)
+    else:
+        print_telegram("Tentativas esgotadas ao obter dados do ultimo agendamento. Encerrando execução.")
+        raise SystemExit(1)
 
 
 
@@ -390,8 +429,8 @@ try:
 
 
 
-    #Agendador de postagem de videos no Facebook por API
-    
+    # Agendador de postagem de videos no Facebook por API
+
     print_telegram("Iniciando execução de agendamentos de videos para o Facebook")
     data_agendamento = data_hora_inicial_agendamento.replace(hour=0, minute=0, second=0, microsecond=0)
     contador_agendamento = 0
@@ -407,14 +446,14 @@ try:
     for dia in range(dias_limite):
         if dia != 0:
             data_agendamento = data_agendamento + timedelta(days=1)
-        
+
         for horario in horarios_agendamento:
             data_hora_agendamento = data_agendamento + timedelta(hours=horario["hora"], minutes=horario["minuto"])
             video_encontrado = False
 
             if data_hora_agendamento >= data_hora_inicial_agendamento:
                 contador_agendamento += 1
-                print_telegram("####################################")
+                print_telegram("#" * 36)
                 print_telegram(f"Agendamento {contador_agendamento} de {quantidade_agendamento_por_execucao}")
 
                 for i, registro_projetos in enumerate(dados_projetos_db.itertuples()):
@@ -428,7 +467,7 @@ try:
                         time.sleep(0.01)
                         if pd.isna(registro_videos.Facebook_ID) and pd.isna(registro_videos.Facebook_Agendamento):
                             sys.stdout.write("\n")
-                            print_log("Registro encontrado no banco de dados.") 
+                            print_log("Registro encontrado no banco de dados.")
                             print_telegram(f"Iniciando agendamento de postagem")
                             print_telegram(f"Nome do projeto: {registro_projetos.Nome_Projeto}")
                             print_telegram(f"Titulo do video: {registro_videos.Facebook_Titulo}")
@@ -436,7 +475,7 @@ try:
                             print_telegram(f"Horario agendamento: {data_hora_agendamento.strftime('%d/%m/%Y %H:%M:%S')}")
 
 
-                            #Agendamento-------------------------------------------------------------------------------------------------------
+                            # Agendamento-------------------------------------------------------------------------------------------------------
                             video_id = agendamento_facebook(registro_videos.Local_Video, registro_videos.Facebook_Titulo, registro_videos.Facebook_Descrição, data_hora_agendamento)
 
                             print_telegram("Video agendado")
@@ -444,21 +483,20 @@ try:
                             print_telegram("Iniciando verificação de status")
 
 
-                            #Verificação_de_status---------------------------------------------------------------------------------------------
+                            # Verificação_de_status---------------------------------------------------------------------------------------------
                             status, post_id, data_hora_agendamento_facebook = status_facebook(video_id)
 
-                            # contador_status = 0
                             while status != "ready":
                                 sys.stdout.write(f"\rStatus: {status} {animacao_status()}")
                                 sys.stdout.flush()
                                 log(f"Status: {status}")
                                 status, post_id, data_hora_agendamento_facebook = status_facebook(video_id)
-                                
+
                             sys.stdout.write("\n")
                             print_telegram(f"Status: {status}")
 
 
-                            #Preenchimento_de_banco_de_dados-----------------------------------------------------------------------------------
+                            # Preenchimento_de_banco_de_dados-----------------------------------------------------------------------------------
                             print_telegram("Preenchendo banco de dados")
                             print_telegram(f"Facebook_ID: {post_id}")
                             print_telegram(f"Facebook_Agendamento: {data_hora_agendamento_facebook}")
@@ -470,20 +508,19 @@ try:
                                 planilha_db.to_excel(writer, sheet_name=str(registro_projetos.ID), index=False)
                             print_telegram("Banco de dados preenchido")
 
-                            #-------------------------------------------------------------------------------------------------------
-                            print_telegram("####################################")
+                            # -------------------------------------------------------------------------------------------------------
+                            print_telegram("#" * 36)
 
                             video_encontrado = True
                             break
                     if video_encontrado:
                         break
-                    
+
                     if i == len(dados_projetos_db) -1:
                         sys.stdout.write("\n")
                         print_telegram("+++ No momento não existem mais videos para agendar +++")
-                        print_telegram("####################################")
+                        print_telegram("#" * 36)
                         encerrar_agendamentos = True
-                        # video_encontrado = True
                         break
 
                 if encerrar_agendamentos:
@@ -495,10 +532,10 @@ try:
                 else:
                     print_telegram(f"Próximo agendamento em aproximadamente {tempo_espera_entre_ciclos} segundos")
                     sleep_com_contador(random.randint(tempo_espera_entre_ciclos -20, tempo_espera_entre_ciclos +20))
-        
+
         if encerrar_agendamentos:
             break
-    
+
     if contador_agendamento == 0 and quantidade_agendamento_por_execucao == 0:
         print_telegram("+++ No momento não existem mais horários de agendamentos disponiveis +++")
 
