@@ -56,13 +56,13 @@ try:
     quantidade_maxima_agendamento_por_execução = configuracoes[configuracoes["Configuração"] == "Quantidade máxima de agendamentos por execução"]["Valor"].iloc[0]
     tempo_espera_entre_ciclos = configuracoes[configuracoes["Configuração"] == "Tempo de espera entre agendamentos em segundos"]["Valor"].iloc[0]
     horarios_agendamento = [{"hora": int(h), "minuto": int(m)} for h, m in (hora.split(":") for hora in (configuracoes[configuracoes["Configuração"] == "Horários para agendamento"]["Valor"].iloc[0]).split(","))]
-    ACCESS_TOKEN = configuracoes[configuracoes["Configuração"] == "ACCESS_TOKEN"]["Valor"].iloc[0]
-    PAGE_ID = str(configuracoes[configuracoes["Configuração"] == "PAGE_ID"]["Valor"].iloc[0])
+    ACCESS_TOKEN = str(configuracoes[configuracoes["Configuração"] == "ACCESS_TOKEN"]["Valor"].iloc[0]).strip()
+    PAGE_ID = str(configuracoes[configuracoes["Configuração"] == "PAGE_ID"]["Valor"].iloc[0]).strip()
     url_facebook = configuracoes[configuracoes["Configuração"] == "url_Facebook"]["Valor"].iloc[0]
     timezone = pytz.timezone(configuracoes[configuracoes["Configuração"] == "timezone"]["Valor"].iloc[0])
     tempo_seguranca = configuracoes[configuracoes["Configuração"] == "Tempo de segurança pós horário atual ou agendamento em minutos"]["Valor"].iloc[0]
-    BOT_TOKEN = configuracoes[configuracoes["Configuração"] == "Bot Token Telegram"]["Valor"].iloc[0]
-    CHAT_ID = str(configuracoes[configuracoes["Configuração"] == "Chat ID Telegram"]["Valor"].iloc[0])
+    BOT_TOKEN = str(configuracoes[configuracoes["Configuração"] == "Bot Token Telegram"]["Valor"].iloc[0]).strip()
+    CHAT_ID = str(configuracoes[configuracoes["Configuração"] == "Chat ID Telegram"]["Valor"].iloc[0]).strip()
     url_telegram = configuracoes[configuracoes["Configuração"] == "url_Telegram"]["Valor"].iloc[0]
     maximo_tentativas = configuracoes[configuracoes["Configuração"] == "Máximo de tentativas"]["Valor"].iloc[0]
     if maximo_tentativas == 0:
